@@ -15,6 +15,14 @@ const PARCEL_STATUSES = [
   'cancelled',
 ];
 
+const ALLOWED_STATUS_TRANSITIONS = {
+  booked: ['in-transit', 'cancelled'],
+  'in-transit': ['out-for-delivery', 'cancelled'],
+  'out-for-delivery': ['delivered'],
+  delivered: [],
+  cancelled: [],
+};
+
 const calculateCharge = (weightKg, serviceType) => {
   const multiplier = serviceType === 'express' ? 1.5 : 1;
   return Number(((50 + 20 * weightKg) * multiplier).toFixed(2));
@@ -31,7 +39,7 @@ const generateTrackingId = () =>
  * Books a new parcel for the authenticated customer.
  */
 const createParcel = asyncHandler(async (req, res) => {
-  const { originHubId, destinationCity, weightKg, serviceType, charge, trackingId } =
+  const { originHubId, destinationCity, weightKg, serviceType, trackingId } =
     req.body;
 
   const [originHub, customer] = await Promise.all([
@@ -52,10 +60,7 @@ const createParcel = asyncHandler(async (req, res) => {
   }
 
   const parsedWeight = Number(weightKg);
-  const resolvedCharge =
-    charge !== undefined
-      ? Number(charge)
-      : calculateCharge(parsedWeight, serviceType);
+  const resolvedCharge = calculateCharge(parsedWeight, serviceType);
 
   const parcel = await Parcel.create({
     trackingId:
@@ -123,10 +128,10 @@ const cancelParcel = asyncHandler(async (req, res) => {
     );
   }
 
-  if (parcel.status === 'delivered' || parcel.status === 'cancelled') {
+  if (!ALLOWED_STATUS_TRANSITIONS[parcel.status]?.includes('cancelled')) {
     throw new AppError(
       400,
-      `Cannot cancel a parcel that is already ${parcel.status}`,
+      `Cannot cancel a parcel in '${parcel.status}' status`,
       'INVALID_PARCEL_STATE'
     );
   }
@@ -164,6 +169,15 @@ const updateParcelStatus = asyncHandler(async (req, res) => {
   const parcel = await Parcel.findById(id);
   if (!parcel) {
     throw new AppError(404, 'Parcel not found', 'PARCEL_NOT_FOUND');
+  }
+
+  const allowedNextStatuses = ALLOWED_STATUS_TRANSITIONS[parcel.status] || [];
+  if (!allowedNextStatuses.includes(status)) {
+    throw new AppError(
+      400,
+      `Invalid status transition from '${parcel.status}' to '${status}'`,
+      'INVALID_STATUS_TRANSITION'
+    );
   }
 
   parcel.status = status;
