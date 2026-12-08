@@ -1,7 +1,9 @@
 const crypto = require('crypto');
 const mongoose = require('mongoose');
+const Customer = require('../models/Customer');
 const Hub = require('../models/Hub');
 const Parcel = require('../models/Parcel');
+const parcelEvents = require('../events/parcelEvents');
 const AppError = require('../utils/AppError');
 const asyncHandler = require('../utils/asyncHandler');
 
@@ -32,7 +34,11 @@ const createParcel = asyncHandler(async (req, res) => {
   const { originHubId, destinationCity, weightKg, serviceType, charge, trackingId } =
     req.body;
 
-  const originHub = await Hub.findById(originHubId);
+  const [originHub, customer] = await Promise.all([
+    Hub.findById(originHubId),
+    Customer.findById(req.user.id).select('email').lean(),
+  ]);
+
   if (!originHub) {
     throw new AppError(404, 'Origin hub not found', 'HUB_NOT_FOUND');
   }
@@ -63,6 +69,12 @@ const createParcel = asyncHandler(async (req, res) => {
     serviceType,
     charge: resolvedCharge,
     status: 'booked',
+  });
+
+  parcelEvents.emit('parcel-booked', {
+    trackingId: parcel.trackingId,
+    destinationCity: parcel.destinationCity,
+    email: customer?.email || 'unknown',
   });
 
   return res.status(201).json({
