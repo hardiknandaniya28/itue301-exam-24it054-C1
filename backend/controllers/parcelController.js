@@ -14,9 +14,8 @@ const PARCEL_STATUSES = [
 ];
 
 const calculateCharge = (weightKg, serviceType) => {
-  const base = serviceType === 'express' ? 100 : 50;
-  const perKg = serviceType === 'express' ? 45 : 25;
-  return Number((base + weightKg * perKg).toFixed(2));
+  const multiplier = serviceType === 'express' ? 1.5 : 1;
+  return Number(((50 + 20 * weightKg) * multiplier).toFixed(2));
 };
 
 const generateTrackingId = () =>
@@ -164,8 +163,26 @@ const updateParcelStatus = asyncHandler(async (req, res) => {
   });
 });
 
+/**
+ * GET /api/v1/parcels
+ * Agent-only endpoint to list all parcels for operational management.
+ */
+const getAllParcels = asyncHandler(async (_req, res) => {
+  const parcels = await Parcel.find()
+    .populate('customerId', 'name email')
+    .populate('originHubId', 'name city pincode isOperational')
+    .sort({ createdAt: -1 });
+
+  return res.status(200).json({
+    success: true,
+    count: parcels.length,
+    data: parcels,
+  });
+});
+
 module.exports = {
   createParcel,
+  getAllParcels,
   getMyParcels,
   cancelParcel,
   updateParcelStatus,
